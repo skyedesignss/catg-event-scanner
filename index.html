@@ -1,0 +1,311 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CATG | THE MOVEMENT 2026 — QR Scanner</title>
+
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+
+  <style>
+    :root {
+      --bg: #17070B;
+      --surface: #350B16;
+      --primary: #941C32;
+      --gold: #D6A747;
+      --text: #F7EFE5;
+      --muted: #BBAEB0;
+      --border: rgba(214,167,71,.25);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      padding: 28px 16px;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      background:
+        radial-gradient(ellipse at 10% 10%, rgba(148,28,50,.25), transparent 45%),
+        var(--bg);
+      color: var(--text);
+      font-family: Arial, sans-serif;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 480px;
+    }
+
+    .brand {
+      text-align: center;
+      color: var(--gold);
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 3px;
+      margin-bottom: 32px;
+    }
+
+    .card {
+      padding: 25px 20px;
+      background: linear-gradient(145deg, #481321, var(--surface));
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      box-shadow: 0 20px 55px rgba(0,0,0,.3);
+    }
+
+    h1 {
+      font-size: 25px;
+      margin: 0 0 10px;
+    }
+
+    .description {
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.7;
+      margin-bottom: 22px;
+    }
+
+    #reader {
+      width: 100%;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: #110509;
+    }
+
+    #reader video {
+      width: 100% !important;
+      object-fit: cover;
+    }
+
+    button {
+      width: 100%;
+      min-height: 49px;
+      padding: 12px;
+      margin-top: 15px;
+      border: 1px solid transparent;
+      border-radius: 9px;
+      background: var(--gold);
+      color: var(--bg);
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    button.secondary {
+      background: transparent;
+      border-color: var(--gold);
+      color: var(--gold);
+    }
+
+    button:disabled {
+      opacity: .45;
+      cursor: not-allowed;
+    }
+
+    #status {
+      margin-top: 18px;
+      padding: 13px;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.6;
+      overflow-wrap: anywhere;
+    }
+
+    #status.success {
+      color: #A8E0B8;
+      border-color: rgba(95,180,125,.4);
+    }
+
+    #status.error {
+      color: #FFB8C3;
+      border-color: rgba(148,28,50,.7);
+    }
+
+    .footer {
+      margin-top: 25px;
+      color: var(--muted);
+      font-size: 12px;
+      text-align: center;
+    }
+  </style>
+</head>
+
+<body>
+  <main class="container">
+
+    <div class="brand">CATG · THE MOVEMENT 2026</div>
+
+    <section class="card">
+      <h1>Scan Ticket QR Code</h1>
+
+      <p class="description">
+        Position the attendee's ticket QR code inside the scanner.
+        Once detected, the Registration ID will be sent to the
+        attendance management page for verification.
+      </p>
+
+      <div id="reader"></div>
+
+      <button id="startButton" onclick="startScanner()">
+        Start Camera
+      </button>
+
+      <button id="stopButton" class="secondary"
+        onclick="stopScanner()" disabled>
+        Stop Camera
+      </button>
+
+      <div id="status" role="status" aria-live="polite">
+        Ready to scan. Tap Start Camera to begin.
+      </div>
+    </section>
+
+    <div class="footer">
+      CATG THE MOVEMENT 2026 · Attendance Portal
+    </div>
+  </main>
+
+<script>
+  const params = new URLSearchParams(window.location.search);
+  const nonce = params.get('nonce');
+
+  let scanner = null;
+  let hasScanned = false;
+
+  const statusBox = document.getElementById('status');
+  const startButton = document.getElementById('startButton');
+  const stopButton = document.getElementById('stopButton');
+
+  function showStatus(message, type = '') {
+    statusBox.textContent = message;
+    statusBox.className = type;
+  }
+
+  function validateSession() {
+    if (!nonce || !window.opener) {
+      showStatus(
+        'Invalid scanner session. Please open the scanner from the CATG attendance page.',
+        'error'
+      );
+
+      startButton.disabled = true;
+      return false;
+    }
+
+    return true;
+  }
+
+  async function startScanner() {
+    if (!validateSession()) return;
+
+    if (!window.Html5Qrcode) {
+      showStatus('QR scanner library failed to load. Reload this page.', 'error');
+      return;
+    }
+
+    if (scanner) return;
+
+    try {
+      hasScanned = false;
+
+      scanner = new Html5Qrcode('reader');
+
+      showStatus('Requesting camera access...');
+
+      await scanner.start(
+        { facingMode: 'environment' },
+        {
+          fps: 10,
+          qrbox: { width: 240, height: 240 },
+          aspectRatio: 1
+        },
+        async function(decodedText) {
+          if (hasScanned) return;
+          hasScanned = true;
+
+          showStatus('QR code detected. Sending for verification...', 'success');
+
+          try {
+            await stopScanner();
+
+            if (!window.opener || window.opener.closed) {
+              showStatus('The attendance page is no longer available.', 'error');
+              return;
+            }
+
+            window.opener.postMessage({
+              type: 'CATG_QR_SCAN',
+              nonce: nonce,
+              value: decodedText
+            }, '*');
+
+            showStatus(
+              'Ticket scanned successfully. Return to the CATG attendance page.',
+              'success'
+            );
+
+            startButton.disabled = true;
+
+          } catch (error) {
+            showStatus('Could not send the scanned ticket. Please try again.', 'error');
+            hasScanned = false;
+          }
+        },
+        function() {
+          // Normal QR scanning misses are ignored.
+        }
+      );
+
+      startButton.disabled = true;
+      stopButton.disabled = false;
+
+      showStatus('Camera active. Position the ticket QR code inside the scanner.');
+
+    } catch (error) {
+      console.error('Scanner error:', error);
+
+      scanner = null;
+      startButton.disabled = false;
+      stopButton.disabled = true;
+
+      showStatus(
+        'Camera could not start: ' + (error.message || String(error)),
+        'error'
+      );
+    }
+  }
+
+  async function stopScanner() {
+    if (!scanner) return;
+
+    const activeScanner = scanner;
+    scanner = null;
+
+    try {
+      await activeScanner.stop();
+      activeScanner.clear();
+    } catch (error) {
+      console.warn('Scanner stop:', error);
+    }
+
+    startButton.disabled = false;
+    stopButton.disabled = true;
+  }
+
+  window.addEventListener('beforeunload', function() {
+    if (scanner) {
+      scanner.stop().catch(function() {});
+    }
+  });
+
+  validateSession();
+</script>
+</body>
+</html>
