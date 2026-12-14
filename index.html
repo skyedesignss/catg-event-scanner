@@ -209,6 +209,97 @@
       display: none;
     }
 
+    #reader {
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    }
+
+    .scan-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    }
+
+    .scan-target {
+    width: 78%;
+    max-width: 290px;
+    aspect-ratio: 1 / 1;
+    border: 2px solid var(--error);
+    border-radius: 18px;
+    box-shadow:
+        0 0 0 999px rgba(0, 0, 0, 0.08),
+        0 0 16px rgba(240, 120, 120, 0.25);
+    transition:
+        border-color 0.2s ease,
+        box-shadow 0.2s ease;
+    }
+
+    .camera-frame.scan-searching .scan-target {
+    border-color: var(--error);
+    box-shadow:
+        0 0 0 999px rgba(0, 0, 0, 0.08),
+        0 0 18px rgba(240, 120, 120, 0.35);
+    }
+
+    .camera-frame.scan-adjust .scan-target {
+    border-color: var(--accent);
+    box-shadow:
+        0 0 0 999px rgba(0, 0, 0, 0.08),
+        0 0 18px rgba(214, 167, 71, 0.35);
+    }
+
+    .camera-frame.scan-detected .scan-target {
+    border-color: var(--success);
+    box-shadow:
+        0 0 0 999px rgba(0, 0, 0, 0.08),
+        0 0 22px rgba(75, 197, 138, 0.55);
+    }
+
+    .camera-frame.scan-idle .scan-target {
+    border-color: var(--accent);
+    opacity: 0.75;
+    }
+
+    .scan-guide {
+    line-height: 1.6;
+    }
+
+    .scan-guide span:first-child {
+    flex-shrink: 0;
+    }
+
+    .scan-guide.searching {
+    color: #FFAAAA;
+    }
+
+    .scan-guide.searching span:first-child {
+    color: var(--error);
+    }
+
+    .scan-guide.adjust {
+    color: #E8C77E;
+    }
+
+    .scan-guide.adjust span:first-child {
+    color: var(--accent);
+    }
+
+    .scan-guide.detected {
+    color: #9BE5BD;
+    }
+
+    .scan-guide.detected span:first-child {
+    color: var(--success);
+    }
+
+    .scan-guide.idle {
+    color: var(--muted);
+    }
     .scan-guide {
       margin-top: 15px;
       display: flex;
@@ -352,7 +443,8 @@
         </p>
       </div>
 
-      <div class="camera-frame" id="cameraFrame">
+      <!-- Camera and QR Detection Frame -->
+      <div class="camera-frame scan-idle" id="cameraFrame">
 
         <div class="camera-placeholder">
           <div class="camera-placeholder-icon">▦</div>
@@ -362,20 +454,38 @@
 
         <div id="reader"></div>
 
+        <!-- Visual QR Detection Frame -->
+        <div class="scan-overlay" aria-hidden="true">
+          <div class="scan-target"></div>
+        </div>
+
       </div>
 
-      <div class="scan-guide">
-        <span>✦</span>
-        Keep the QR code steady and within the camera frame
+      <!-- Live Scanning Guidance -->
+      <div
+        class="scan-guide idle"
+        id="scanGuide"
+        aria-live="polite">
+
+        <span id="scanGuideIcon">✦</span>
+
+        <span id="scanGuideText">
+          Start the camera and position the QR code inside the frame.
+        </span>
+
       </div>
 
+      <!-- Scanner Controls -->
       <div class="scanner-actions">
+
         <button
           class="scanner-button primary"
           id="startButton"
           type="button"
           onclick="startScanner()">
+
           Start Camera
+
         </button>
 
         <button
@@ -384,11 +494,20 @@
           type="button"
           onclick="stopScanner()"
           disabled>
+
           Stop Camera
+
         </button>
+
       </div>
 
-      <div class="scanner-message" id="scannerMessage" role="status" aria-live="polite"></div>
+      <!-- Scanner Status Message -->
+      <div
+        class="scanner-message"
+        id="scannerMessage"
+        role="status"
+        aria-live="polite">
+      </div>
 
     </section>
 
@@ -399,228 +518,685 @@
 
   </main>
 
+
   <script>
+    'use strict';
+
+    /* =========================================
+       1. SCANNER VARIABLES
+    ========================================= */
+
     let html5QrCode = null;
+
     let isScanning = false;
     let hasScanned = false;
+    let isStarting = false;
 
-    const params = new URLSearchParams(window.location.search);
+    let scanMisses = 0;
+
+    const MAX_SCAN_MISSES = 15;
+
+    const params = new URLSearchParams(
+      window.location.search
+    );
+
     const nonce = params.get('nonce');
 
-    const messageBox = document.getElementById('scannerMessage');
-    const startButton = document.getElementById('startButton');
-    const stopButton = document.getElementById('stopButton');
-    const cameraFrame = document.getElementById('cameraFrame');
+
+    /* =========================================
+       2. DOM ELEMENTS
+    ========================================= */
+
+    const messageBox = document.getElementById(
+      'scannerMessage'
+    );
+
+    const startButton = document.getElementById(
+      'startButton'
+    );
+
+    const stopButton = document.getElementById(
+      'stopButton'
+    );
+
+    const cameraFrame = document.getElementById(
+      'cameraFrame'
+    );
+
+    const scanGuide = document.getElementById(
+      'scanGuide'
+    );
+
+    const scanGuideIcon = document.getElementById(
+      'scanGuideIcon'
+    );
+
+    const scanGuideText = document.getElementById(
+      'scanGuideText'
+    );
+
+
+    /* =========================================
+       3. MESSAGE HANDLING
+    ========================================= */
 
     function showMessage(message, type) {
+
       messageBox.textContent = message;
-      messageBox.className = 'scanner-message ' + type;
+
+      messageBox.className =
+        'scanner-message ' + type;
+
     }
+
 
     function clearMessage() {
+
       messageBox.textContent = '';
+
       messageBox.className = 'scanner-message';
+
     }
 
+
+    /* =========================================
+       4. SCAN FRAME AND GUIDANCE STATES
+    ========================================= */
+
+    function setScanState(state, message) {
+
+      cameraFrame.classList.remove(
+        'scan-idle',
+        'scan-searching',
+        'scan-adjust',
+        'scan-detected'
+      );
+
+      cameraFrame.classList.add(
+        'scan-' + state
+      );
+
+
+      scanGuide.classList.remove(
+        'idle',
+        'searching',
+        'adjust',
+        'detected'
+      );
+
+      scanGuide.classList.add(state);
+
+
+      const icons = {
+
+        idle: '✦',
+
+        searching: '◉',
+
+        adjust: '!',
+
+        detected: '✓'
+
+      };
+
+
+      scanGuideIcon.textContent =
+        icons[state] || '✦';
+
+      scanGuideText.textContent = message;
+
+    }
+
+
+    /* =========================================
+       5. SESSION VALIDATION
+    ========================================= */
+
     function validateSession() {
+
       if (!nonce || nonce.length > 200) {
+
         showMessage(
           'Invalid scanner session. Close this page and reopen the scanner from the CATG check-in page.',
           'error'
         );
 
         startButton.disabled = true;
+
         return false;
+
       }
 
+
       if (!window.opener || window.opener.closed) {
+
         showMessage(
           'The CATG check-in page is not connected. Reopen the scanner from the check-in page.',
           'error'
         );
 
         startButton.disabled = true;
+
         return false;
+
       }
 
       return true;
+
     }
 
+
+    /* =========================================
+       6. START CAMERA SCANNER
+    ========================================= */
+
     async function startScanner() {
+
+      if (isStarting || isScanning) {
+
+        return;
+
+      }
+
       clearMessage();
 
-      if (!validateSession()) return;
+
+      if (!validateSession()) {
+
+        return;
+
+      }
+
 
       if (!window.Html5Qrcode) {
+
         showMessage(
           'The scanner library could not load. Check your internet connection and reload this page.',
           'error'
         );
+
         return;
+
       }
 
-      if (isScanning) {
-        showMessage('The camera is already active.', 'info');
-        return;
-      }
 
       if (hasScanned) {
+
         showMessage(
           'A ticket has already been scanned. Reopen the scanner from the CATG check-in page for another ticket.',
           'info'
         );
+
         return;
+
       }
+
+
+      isStarting = true;
 
       startButton.disabled = true;
 
+      stopButton.disabled = true;
+
+
       try {
-        html5QrCode = new Html5Qrcode('reader');
 
-        await html5QrCode.start(
+        /*
+         * Configure HTML5 QR Code.
+         * Only QR codes are required for CATG tickets.
+         */
+
+        html5QrCode = new Html5Qrcode(
+          'reader',
           {
-            facingMode: 'environment'
-            },
-          {
-            fps: 20,
-            qrbox: { width: 250, height: 250 },
-            aspectRatio: 1,
-            disableFlip: true
-            },
-          async function(decodedText) {
-            if (hasScanned) return;
+            formatsToSupport: [
+              Html5QrcodeSupportedFormats.QR_CODE
+            ],
 
-            hasScanned = true;
+            useBarCodeDetectorIfSupported: true,
 
-            showMessage('QR code detected. Sending ticket for verification...', 'success');
-
-            await stopScanner();
-
-            sendScanToCheckInPage(decodedText);
-          },
-          function() {
-            // Normal scanning misses are ignored.
+            verbose: false
           }
         );
 
+
+        scanMisses = 0;
+
+
+        /*
+         * Start the rear camera.
+         */
+
+        await html5QrCode.start(
+
+          {
+            facingMode: 'environment'
+          },
+
+
+          {
+            fps: 20,
+
+            /*
+             * Dynamically calculate the QR scanning area.
+             */
+
+            qrbox: function(
+              viewfinderWidth,
+              viewfinderHeight
+            ) {
+
+              const size = Math.floor(
+
+                Math.min(
+                  viewfinderWidth,
+                  viewfinderHeight
+                ) * 0.82
+
+              );
+
+              return {
+
+                width: size,
+
+                height: size
+
+              };
+
+            },
+
+            disableFlip: true
+
+          },
+
+
+          /*
+           * SUCCESSFUL QR DETECTION
+           */
+
+          async function(decodedText) {
+
+            if (hasScanned) {
+
+              return;
+
+            }
+
+            hasScanned = true;
+
+            setScanState(
+              'detected',
+              'QR code detected. Sending ticket for verification...'
+            );
+
+            showMessage(
+              'QR code detected. Sending ticket for verification...',
+              'success'
+            );
+
+
+            /*
+             * Stop the camera before sending the ticket.
+             */
+
+            await stopScanner();
+
+
+            /*
+             * Send the original decoded ticket value
+             * to the CATG check-in page.
+             */
+
+            sendScanToCheckInPage(decodedText);
+
+          },
+
+
+          /*
+           * UNSUCCESSFUL FRAME DETECTION
+           */
+
+          function() {
+
+            if (!isScanning || hasScanned) {
+
+              return;
+
+            }
+
+            scanMisses++;
+
+
+            /*
+             * Do not show an error for every missed frame.
+             * Give guidance after repeated failed attempts.
+             */
+
+            if (scanMisses >= MAX_SCAN_MISSES) {
+
+              setScanState(
+                'adjust',
+                'QR not detected yet. Centre the code, improve lighting, and hold your phone steady. If the code looks small, move slightly closer.'
+              );
+
+            }
+
+          }
+
+        );
+
+
+        /*
+         * Camera started successfully.
+         */
+
         isScanning = true;
+
+        isStarting = false;
 
         cameraFrame.classList.add('scanning');
 
+
+        setScanState(
+          'searching',
+          'Camera active. Place the QR code inside the red frame.'
+        );
+
+
         startButton.disabled = true;
+
         stopButton.disabled = false;
 
+
         showMessage(
-          'Camera active. Position the attendee QR code inside the frame.',
+          'Camera active. Position the attendee QR code inside the scan frame.',
           'info'
         );
 
+
       } catch (error) {
-        console.error('CATG Scanner Error:', error);
+
+        console.error(
+          'CATG Scanner Error:',
+          error
+        );
+
+
+        /*
+         * Clean up after a failed camera start.
+         */
+
+        const failedScanner = html5QrCode;
 
         html5QrCode = null;
+
         isScanning = false;
+
+        isStarting = false;
+
+
+        if (failedScanner) {
+
+          try {
+
+            await failedScanner.stop();
+
+          } catch (stopError) {
+
+            // Camera may not have started.
+
+          }
+
+          try {
+
+            failedScanner.clear();
+
+          } catch (clearError) {
+
+            // Nothing to clear.
+
+          }
+
+        }
+
 
         cameraFrame.classList.remove('scanning');
 
+
+        setScanState(
+          'idle',
+          'Camera could not start. Check camera permission and try again.'
+        );
+
+
         startButton.disabled = false;
+
         stopButton.disabled = true;
 
-        let detail = error && error.message
+
+        const detail = error && error.message
+
           ? error.message
+
           : String(error || 'Unknown camera error');
 
+
         showMessage(
-          'Unable to start the camera: ' + detail +
+          'Unable to start the camera: ' +
+          detail +
           '. Check browser camera permission and try again.',
           'error'
         );
+
       }
+
     }
 
+
+    /* =========================================
+       7. STOP CAMERA SCANNER
+    ========================================= */
+
     async function stopScanner() {
-      if (!html5QrCode) {
-        isScanning = false;
-        startButton.disabled = false;
-        stopButton.disabled = true;
-        cameraFrame.classList.remove('scanning');
+
+      /*
+       * Prevent another start while the camera
+       * is being stopped.
+       */
+
+      if (isStarting) {
+
         return;
+
       }
+
+
+      if (!html5QrCode) {
+
+        isScanning = false;
+
+        startButton.disabled = hasScanned;
+
+        stopButton.disabled = true;
+
+        cameraFrame.classList.remove('scanning');
+
+
+        if (!hasScanned) {
+
+          setScanState(
+            'idle',
+            'Camera stopped. Start the scanner when you are ready.'
+          );
+
+        }
+
+        return;
+
+      }
+
 
       const scanner = html5QrCode;
 
-      try {
-        if (isScanning) {
-          await scanner.stop();
-        }
-      } catch (error) {
-        console.warn('Scanner stop notice:', error);
-      }
-
-      try {
-        scanner.clear();
-      } catch (error) {
-        // The scanner may already have cleared its display.
-      }
-
       html5QrCode = null;
+
+
+      try {
+
+        if (isScanning) {
+
+          await scanner.stop();
+
+        }
+
+      } catch (error) {
+
+        console.warn(
+          'Scanner stop notice:',
+          error
+        );
+
+      }
+
+
+      try {
+
+        scanner.clear();
+
+      } catch (error) {
+
+        // Scanner display may already be cleared.
+
+      }
+
+
       isScanning = false;
 
       cameraFrame.classList.remove('scanning');
 
+
       startButton.disabled = hasScanned;
+
       stopButton.disabled = true;
+
+
+      if (!hasScanned) {
+
+        setScanState(
+          'idle',
+          'Camera stopped. Start the scanner when you are ready.'
+        );
+
+        clearMessage();
+
+      }
+
     }
 
+
+    /* =========================================
+       8. SEND SCANNED TICKET TO CATG ADMIN
+    ========================================= */
+
     function sendScanToCheckInPage(decodedText) {
+
       if (!window.opener || window.opener.closed) {
+
         showMessage(
           'The original CATG check-in page is no longer available. Reopen the scanner and try again.',
           'error'
         );
+
         return;
+
       }
 
+
       try {
+
         window.opener.postMessage(
+
           {
+
             type: 'CATG_QR_SCAN',
+
             nonce: nonce,
+
             value: decodedText
+
           },
+
           '*'
+
         );
+
 
         showMessage(
           'Ticket sent successfully. Returning to the CATG check-in page...',
           'success'
         );
 
+
         startButton.disabled = true;
+
         stopButton.disabled = true;
 
+
         setTimeout(function() {
+
           window.close();
+
         }, 900);
 
+
       } catch (error) {
-        console.error('CATG message error:', error);
+
+        console.error(
+          'CATG message error:',
+          error
+        );
+
 
         showMessage(
           'Could not send the scanned ticket to the check-in page. Please reopen the scanner.',
           'error'
         );
+
       }
+
     }
 
-    window.addEventListener('beforeunload', function() {
-      if (html5QrCode && isScanning) {
-        html5QrCode.stop().catch(function() {});
+
+    /* =========================================
+       9. CLEAN UP WHEN PAGE CLOSES
+    ========================================= */
+
+    window.addEventListener(
+      'beforeunload',
+      function() {
+
+        if (html5QrCode && isScanning) {
+
+          html5QrCode.stop().catch(function() {});
+
+        }
+
       }
-    });
+    );
+
+
+    /* =========================================
+       10. INITIALIZE SCANNER PAGE
+    ========================================= */
 
     validateSession();
+
+    setScanState(
+      'idle',
+      'Start the camera and position the QR code inside the frame.'
+    );
+
   </script>
 
 </body>
-</html>
+
